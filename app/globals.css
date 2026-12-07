@@ -88,6 +88,12 @@ button { font:inherit; cursor:pointer; }
 .pairing { margin:0 0 10px; font-size:13px; color:#5d7164; }
 .recipe-meta { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 18px; }
 .recipe-meta span { display:inline-flex; align-items:center; gap:6px; background:#edf3ed; color:#315e42; padding:7px 11px; border-radius:99px; font-size:12px; font-weight:700; }
+.share-actions { display:flex; flex-wrap:wrap; gap:8px; margin:-6px 0 18px; }
+.share-button { display:inline-flex; align-items:center; gap:7px; border:1px solid #cfe0d2; background:white; color:var(--deep); border-radius:999px; padding:8px 14px; font-weight:700; font-size:12px; cursor:pointer; transition:background .15s ease; }
+.share-button:hover { background:#f2f7f2; }
+.share-button.primary { background:var(--green); border-color:var(--green); color:white; }
+.share-button.primary:hover { background:var(--deep); }
+.sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
 .recipe-cols { display:grid; grid-template-columns:1fr 1.25fr; gap:24px; }
 .recipe-cols h4 { margin:0 0 8px; font-size:11px; letter-spacing:1.3px; text-transform:uppercase; color:var(--green); }
 .recipe-cols ul,.recipe-cols ol { margin:0; padding-left:18px; color:#3d5446; font-size:13px; line-height:1.65; }

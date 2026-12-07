@@ -1,11 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Printer, Shuffle, Leaf, CheckCircle2, CalendarDays, Heart, ChevronLeft, ChevronRight, X, Clock, Users, Wallet, RotateCcw } from "lucide-react";
+import { Printer, Shuffle, Leaf, CheckCircle2, CalendarDays, Heart, ChevronLeft, ChevronRight, X, Clock, Users, Wallet, RotateCcw, Share2, Link2, Check } from "lucide-react";
 import { monthOne, monthTwo, lunches } from "../data/meals";
 import { getRecipe, plateRules } from "../data/recipes";
 
-const STORAGE_PREFIX = "kainwell-plan-v2-";
+// v3: the menu changed, so lineups shuffled under v2 (with old dish names) are ignored.
+const STORAGE_PREFIX = "kainwell-plan-v3-";
+const ALL_DISHES = new Set([...monthOne, ...monthTwo, ...lunches]);
 const MEALS = [["lunch", "Lunch"], ["dinner", "Dinner"]];
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -39,6 +41,71 @@ function loadLineup(year, month) {
   return { lineup: defaultLineup(year, month), shuffled: false };
 }
 
+// A shared link names the date, the meal and the dish itself, so the person who opens it
+// sees the same dish even if the sender had shuffled their month.
+function shareLink(year, month, day, type, dish) {
+  const date = `${monthKey(year, month)}-${String(day).padStart(2, "0")}`;
+  const params = new URLSearchParams({ date, meal: type, dish });
+  return `${window.location.origin}${window.location.pathname}?${params}`;
+}
+
+function readSharedLink() {
+  const params = new URLSearchParams(window.location.search);
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(params.get("date") || "");
+  const type = params.get("meal");
+  if (!match || !MEALS.some(([t]) => t === type)) return null;
+  const [year, month, day] = [Number(match[1]), Number(match[2]) - 1, Number(match[3])];
+  if (month < 0 || month > 11 || day < 1 || day > new Date(year, month + 1, 0).getDate()) return null;
+  const dish = params.get("dish");
+  return { year, month, day, type, dish: ALL_DISHES.has(dish) ? dish : null };
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand("copy");
+    area.remove();
+    return ok;
+  }
+}
+
+function ShareActions({ url, title, text }) {
+  const [canShare, setCanShare] = useState(false);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => { setCanShare(typeof navigator.share === "function"); }, []);
+  useEffect(() => { setCopied(false); }, [url]);
+
+  async function share() {
+    try { await navigator.share({ title, text, url }); } catch {}
+  }
+
+  async function copy() {
+    if (await copyText(url)) {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    }
+  }
+
+  return (
+    <div className="share-actions">
+      {canShare && <button type="button" className="share-button primary" onClick={share}><Share2 size={15} /> Share</button>}
+      <button type="button" className="share-button" onClick={copy}>
+        {copied ? <><Check size={15} /> Link copied</> : <><Link2 size={15} /> Copy link</>}
+      </button>
+      <span className="sr-only" role="status">{copied ? "Link copied to clipboard" : ""}</span>
+    </div>
+  );
+}
+
 function DayCell({ day, lunch, dinner, isToday, isPast, onOpen }) {
   const meals = { lunch, dinner };
   return (
@@ -69,7 +136,7 @@ function DayCell({ day, lunch, dinner, isToday, isPast, onOpen }) {
   );
 }
 
-function RecipeModal({ entry, dateLabel, onSwitch, onClose }) {
+function RecipeModal({ entry, dateLabel, shareUrl, onSwitch, onClose }) {
   useEffect(() => {
     const onKey = e => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
@@ -90,7 +157,7 @@ function RecipeModal({ entry, dateLabel, onSwitch, onClose }) {
         </div>
         <div className="modal-body">
           <div className="modal-heading-row">
-            <span className="month-label">{dateLabel}</span>
+            <span className="month-label">{dateLabel.toUpperCase()}</span>
             <div className="meal-switch" role="tablist" aria-label="Choose meal">
               {MEALS.map(([type, label]) => (
                 <button key={type} role="tab" aria-selected={entry.type === type} className={entry.type === type ? "active" : ""} onClick={() => onSwitch(type)}>{label}</button>
@@ -105,6 +172,11 @@ function RecipeModal({ entry, dateLabel, onSwitch, onClose }) {
             <span><Wallet size={14} /> about {recipe.cost}</span>
             <span className="rice-chip">🍚 Rice: {recipe.riceCup || "½–¾ cup"}</span>
           </div>
+          <ShareActions
+            url={shareUrl}
+            title={`${meal} · KainWell`}
+            text={`${entry.type === "lunch" ? "Lunch" : "Dinner"} on ${dateLabel}: ${meal}. Here's the recipe:`}
+          />
           <div className="recipe-cols">
             <section>
               <h4>Ingredients</h4>
@@ -133,13 +205,24 @@ export default function MealPlanner() {
   const [isShuffled, setIsShuffled] = useState(false);
   const [openEntry, setOpenEntry] = useState(null);
   const [notice, setNotice] = useState("");
-  const closeRecipe = useCallback(() => setOpenEntry(null), []);
+  const closeRecipe = useCallback(() => {
+    setOpenEntry(null);
+    // Drop a shared link's query so a refresh doesn't reopen the recipe.
+    if (window.location.search) window.history.replaceState(null, "", window.location.pathname);
+  }, []);
 
   // Dates are read on the client so the calendar always reflects the visitor's current month.
+  // A shared link (?date=…&meal=…&dish=…) opens that month with the recipe showing.
   useEffect(() => {
     const now = new Date();
     setToday({ year: now.getFullYear(), month: now.getMonth(), day: now.getDate() });
-    setView({ year: now.getFullYear(), month: now.getMonth() });
+    const shared = readSharedLink();
+    if (shared) {
+      setView({ year: shared.year, month: shared.month });
+      setOpenEntry({ day: shared.day, type: shared.type, shared: shared.dish && { type: shared.type, dish: shared.dish } });
+    } else {
+      setView({ year: now.getFullYear(), month: now.getMonth() });
+    }
   }, []);
 
   useEffect(() => {
@@ -271,13 +354,13 @@ export default function MealPlanner() {
         <div className="guide-card portion-card">
           <div className="guide-icon">🍽️</div>
           <div><span className="guide-kicker">PORTION GUIDE</span><h3>Build a balanced plate</h3>
-            <ul><li><b>½ plate</b> non-starchy vegetables</li><li><b>¼ plate</b> fish, chicken, tofu or egg</li><li><b>¼ plate</b> rice (½–¾ cup), brown or mixed if possible</li></ul>
+            <ul><li><b>½ plate</b> non-starchy vegetables</li><li><b>¼ plate</b> fish, chicken, lean pork or egg</li><li><b>¼ plate</b> rice (½–¾ cup), brown or mixed if possible</li></ul>
           </div>
         </div>
         <div className="guide-card reminder-card">
           <div className="guide-icon">🌿</div>
           <div><span className="guide-kicker">GENTLE REMINDERS</span><h3>Small choices matter</h3>
-            <ul><li>Choose water over sugary drinks.</li><li>Skip added sugar, sweet sauces and dessert after meals.</li><li>Take a 10–15 minute walk after eating.</li><li>Prefer grilled, boiled or steamed dishes.</li></ul>
+            <ul><li>Choose water over sugary drinks.</li><li>Skip added sugar, sweet sauces and dessert after meals.</li><li>Take a 10–15 minute walk after eating.</li><li>Prefer boiled, steamed or stewed dishes.</li></ul>
           </div>
         </div>
       </section>
@@ -287,14 +370,19 @@ export default function MealPlanner() {
         <p className="disclaimer">Meal ideas are general information, not a personalized medical diet. Portion and carbohydrate needs vary; follow advice from your healthcare professional or dietitian. Costs are rough estimates.</p>
       </footer>
 
-      {openEntry && view && (
-        <RecipeModal
-          entry={{ ...openEntry, lunch: lineup.lunch[(openEntry.day - 1) % lineup.lunch.length], dinner: lineup.dinner[(openEntry.day - 1) % lineup.dinner.length] }}
-          onSwitch={type => setOpenEntry(e => ({ ...e, type }))}
-          dateLabel={new Date(view.year, view.month, openEntry.day).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }).toUpperCase()}
-          onClose={closeRecipe}
-        />
-      )}
+      {openEntry && view && (() => {
+        const entry = { ...openEntry, lunch: lineup.lunch[(openEntry.day - 1) % lineup.lunch.length], dinner: lineup.dinner[(openEntry.day - 1) % lineup.dinner.length] };
+        if (openEntry.shared) entry[openEntry.shared.type] = openEntry.shared.dish;
+        return (
+          <RecipeModal
+            entry={entry}
+            onSwitch={type => setOpenEntry(e => ({ ...e, type }))}
+            dateLabel={new Date(view.year, view.month, openEntry.day).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}
+            shareUrl={shareLink(view.year, view.month, openEntry.day, entry.type, entry[entry.type])}
+            onClose={closeRecipe}
+          />
+        );
+      })()}
     </main>
   );
 }
