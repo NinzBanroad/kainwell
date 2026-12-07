@@ -3,11 +3,11 @@ export const monthOne = [
 "Chicken Adobo with Pechay", "Tortang Talong with Salad", "Fish Sinigang with Vegetables",
 "Ginisang Ampalaya with Egg", "Chicken Afritada", "Paksiw na Isda", "Pork Stir-Fry with Vegetables",
 "Pork Sinigang with Lean Pork", "Chicken Soup with Cabbage", "Pan-Seared Bangus with Ensalada",
-"Monggo with Egg", "Ginisang Repolyo with Chicken", "Fish Paksiw with Vegetables",
-"Tortang Talong with Tomato", "Chicken Tinola with Malunggay", "Pork Nilaga with Vegetables",
+"Sikwa Soup with Eggs", "Ginisang Repolyo with Chicken", "Tinuwang Isda (Tinowa)",
+"Ginisang Talong with Chicken or Lean Pork", "Chicken Tinola with Malunggay", "Pork Nilaga with Vegetables",
 "Pork Giniling with Vegetables", "Monggo with Fish", "Chicken Adobo with Cabbage",
-"Fish Sinigang with Kangkong", "Pork and Vegetable Stir-Fry with Egg", "Chicken Afritada",
-"Ginisang Ampalaya with Egg and Fish", "Paksiw na Isda with Pechay", "Chicken Vegetable Soup",
+"Fish Sinigang with Kangkong", "Pork and Vegetable Stir-Fry with Egg", "Linat-ang Baboy (Lean)",
+"Ginisang Ampalaya with Egg and Fish", "Paksiw na Isda with Pechay", "Ginisang Alugbati with Chicken or Lean Pork",
 "Pan-Seared Bangus with Vegetables", "Monggo with Chicken and Malunggay"
 ];
 
@@ -16,11 +16,11 @@ export const monthTwo = [
 "Sarciadong Isda with Talong", "Monggo with Malunggay", "Chicken Tinola",
 "Ginisang Repolyo with Pork", "Paksiw na Isda", "Chicken Afritada", "Ginisang Ampalaya with Egg",
 "Pork Giniling with Vegetables", "Pork Sinigang with Lean Pork", "Pan-Seared Bangus with Pechay",
-"Monggo with Fish", "Chicken Soup with Cabbage", "Tortang Talong with Cucumber",
+"Sikwa Soup with Eggs", "Chicken Soup with Cabbage", "Ginisang Talong with Chicken or Lean Pork",
 "Fish Paksiw with Kangkong", "Chicken Adobo with Sayote", "Ginisang Monggo with Chicken",
-"Pork Nilaga with Vegetables", "Chicken Tinola", "Pork Stir-Fry with Vegetables",
-"Fish Sinigang", "Chicken and Vegetable Soup with Egg", "Chicken Afritada",
-"Pan-Seared Bangus with Ensalada", "Ginisang Pechay with Pork", "Paksiw na Isda with Vegetables",
+"Pork Nilaga with Vegetables", "Tinuwang Isda (Tinowa)", "Pork Stir-Fry with Vegetables",
+"Fish Sinigang", "Chicken and Vegetable Soup with Egg", "Linat-ang Baboy (Lean)",
+"Pan-Seared Bangus with Ensalada", "Ginisang Pechay with Pork", "Ginisang Alugbati with Chicken or Lean Pork",
 "Chicken Stir-Fry with Vegetables", "Monggo with Malunggay and Egg"
 ];
 
@@ -30,11 +30,11 @@ export const lunches = [
 "Ginisang Upo with Egg", "Ginisang Togue with Pork", "Scrambled Egg with Tomato and Pechay",
 "Tuna and Cucumber Salad", "Laswa with Shrimp", "Adobong Kangkong with Pork",
 "Adobong Sitaw with Chicken", "Adobong Pusit with Ensalada", "Ginisang Sardinas with Pechay",
-"Tanglad Chicken with Steamed Vegetables", "Pinakbet with Chicken", "Chopsuey with Quail Eggs",
+"Talbos ng Kamote Salad", "Pinakbet with Chicken", "Chopsuey with Quail Eggs",
 "Chicken Bistek with Sayote", "Pesang Isda with Cabbage", "Ginisang Upo with Chicken",
-"Ginisang Togue with Egg", "Tuna Salad with Lettuce", "Laswa with Chicken",
-"Adobong Kangkong with Egg", "Adobong Sitaw with Pork", "Adobong Pusit with Kangkong",
-"Ginisang Sardinas with Sayote", "Lumpiang Hubad with Pork", "Tanglad Chicken with Cucumber Salad"
+"Ginataang Monggo", "Boiled Okra", "Laswa with Chicken",
+"Ginisang Kangkong with Chicken or Lean Pork", "Adobong Sitaw with Pork", "Adobong Pusit with Kangkong",
+"Ginisang Batong with Chicken or Lean Pork", "Lumpiang Hubad with Pork", "Utan Bisaya (Law-uy)"
 ];
 
 const visuals = [

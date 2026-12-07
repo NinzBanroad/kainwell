@@ -1,18 +1,27 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Printer, Shuffle, Leaf, CheckCircle2, CalendarDays, Heart, ChevronLeft, ChevronRight, X, Clock, Users, Wallet, RotateCcw, Share2, Link2, Check } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Printer, Shuffle, Leaf, CheckCircle2, CalendarDays, Heart, ChevronLeft, ChevronRight, X, Clock, Users, Wallet, RotateCcw, Share2, Link2, Check, ShoppingBasket, Copy, MessageCircle } from "lucide-react";
 import { monthOne, monthTwo, lunches } from "../data/meals";
 import { getRecipe, plateRules } from "../data/recipes";
 
-// v3: the menu changed, so lineups shuffled under v2 (with old dish names) are ignored.
-const STORAGE_PREFIX = "kainwell-plan-v3-";
+// v4: the menu changed, so lineups shuffled under v3 (without the new dishes) are ignored.
+const STORAGE_PREFIX = "kainwell-plan-v4-";
 const ALL_DISHES = new Set([...monthOne, ...monthTwo, ...lunches]);
 const MEALS = [["lunch", "Lunch"], ["dinner", "Dinner"]];
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 const monthKey = (y, m) => `${y}-${String(m + 1).padStart(2, "0")}`;
 const monthName = (y, m) => new Date(y, m, 1).toLocaleString("en-US", { month: "long" });
+const dateKey = (y, m, d) => `${monthKey(y, m)}-${String(d).padStart(2, "0")}`;
+function parseKey(key) {
+  const [y, m, d] = key.split("-").map(Number);
+  return { year: y, month: m - 1, day: d };
+}
+const shortDate = key => {
+  const { year, month, day } = parseKey(key);
+  return new Date(year, month, day).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+};
 
 function shuffleArray(items) {
   const copy = [...items];
@@ -39,6 +48,107 @@ function loadLineup(year, month) {
     if (saved?.lunch?.length && saved?.dinner?.length) return { lineup: saved, shuffled: true };
   } catch {}
   return { lineup: defaultLineup(year, month), shuffled: false };
+}
+
+// Collect the dishes for the picked days and group them by base recipe, so a recipe that
+// appears twice is listed once with a note to buy enough for both meals.
+function buildGroceryList(keys, include, view, viewLineup) {
+  const lineups = {};
+  const groups = new Map();
+  let mealCount = 0;
+  for (const key of keys) {
+    const { year, month, day } = parseKey(key);
+    const mk = monthKey(year, month);
+    const lineup = view && mk === monthKey(view.year, view.month)
+      ? viewLineup
+      : (lineups[mk] ??= loadLineup(year, month).lineup);
+    for (const [type] of MEALS) {
+      if (!include[type]) continue;
+      const dish = lineup[type][(day - 1) % lineup[type].length];
+      const recipe = getRecipe(dish);
+      if (!groups.has(recipe.title)) groups.set(recipe.title, { recipe, uses: [] });
+      groups.get(recipe.title).uses.push({ key, type, dish });
+      mealCount++;
+    }
+  }
+  return { groups: [...groups.values()], mealCount };
+}
+
+// Recipe lines sometimes pack several items together ("1 onion · 3 cloves garlic"); split them for shopping.
+const shoppingItems = recipe => recipe.ingredients.flatMap(i => i.split(" · "));
+
+function groceryRange(keys) {
+  if (keys.length === 1) return shortDate(keys[0]);
+  return `${keys.length} days, ${shortDate(keys[0])} – ${shortDate(keys[keys.length - 1])}`;
+}
+
+function groceryText(list, keys) {
+  const lines = ["KainWell grocery list", `${groceryRange(keys)} · ${list.mealCount} meals`, ""];
+  for (const { recipe, uses } of list.groups) {
+    lines.push(`${recipe.title.toUpperCase()}${uses.length > 1 ? ` (x${uses.length}, buy enough for ${uses.length} meals)` : ""}`);
+    lines.push(`For: ${uses.map(u => `${shortDate(u.key)} ${u.type} (${u.dish})`).join("; ")}`);
+    for (const item of shoppingItems(recipe)) lines.push(`[ ] ${item}`);
+    lines.push("");
+  }
+  return lines.join("\n").trim();
+}
+
+function GroceryPanel({ keys, include, setInclude, list, onClear }) {
+  const [canShare, setCanShare] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [hint, flashHint] = useFlash();
+  useEffect(() => { setCanShare(typeof navigator.share === "function"); }, []);
+  const text = groceryText(list, keys);
+
+  async function copy() {
+    if (await copyText(text)) {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    }
+  }
+
+  return (
+    <section className="grocery-list" aria-labelledby="grocery-title">
+      <div className="grocery-head">
+        <div>
+          <span className="month-label">GROCERY LIST</span>
+          <h3 id="grocery-title">{groceryRange(keys)}</h3>
+          <p>{list.mealCount} meals from {list.groups.length} recipes</p>
+        </div>
+        <div className="meal-switch" role="group" aria-label="Meals to include">
+          {MEALS.map(([type, label]) => (
+            <button
+              key={type}
+              type="button"
+              aria-pressed={include[type]}
+              className={include[type] ? "active" : ""}
+              onClick={() => setInclude(inc => ({ ...inc, [type]: !inc[type] }))}
+              disabled={include[type] && !MEALS.some(([t]) => t !== type && include[t])}
+            >{label}</button>
+          ))}
+        </div>
+      </div>
+      <div className="share-actions">
+        <button type="button" className="share-button primary" onClick={copy}>
+          {copied ? <><Check size={15} /> List copied</> : <><Copy size={15} /> Copy list</>}
+        </button>
+        {canShare && <button type="button" className="share-button" onClick={() => navigator.share({ title: "KainWell grocery list", text }).catch(() => {})}><Share2 size={15} /> Share</button>}
+        <MessengerButton text={text} what="List" onResult={flashHint} />
+        <button type="button" className="share-button" onClick={onClear}><X size={15} /> Clear days</button>
+        <span className="sr-only" role="status">{copied ? "Grocery list copied to clipboard" : ""}</span>
+        {hint && <p className="share-hint" role="status">{hint}</p>}
+      </div>
+      <div className="grocery-groups">
+        {list.groups.map(({ recipe, uses }) => (
+          <div key={recipe.title} className="grocery-group">
+            <h4><span aria-hidden="true">{recipe.emoji}</span> {recipe.title}{uses.length > 1 && <span className="grocery-times">×{uses.length}</span>}</h4>
+            <p className="grocery-for">{uses.map(u => `${shortDate(u.key)} ${u.type}`).join(" · ")}</p>
+            <ul>{shoppingItems(recipe).map(i => <li key={i}>{i}</li>)}</ul>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
 }
 
 // A shared link names the date, the meal and the dish itself, so the person who opens it
@@ -78,9 +188,49 @@ async function copyText(text) {
   }
 }
 
+const isMobileDevice = () =>
+  /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
+// Messenger has no web "send" link without a Facebook app ID, so: on phones a link opens straight in
+// the Messenger app's share screen; anything else (the grocery list, or desktop) is copied first and
+// Messenger is opened so it can be pasted into a chat. The copy starts before Messenger opens,
+// while this page still has focus.
+function sendToMessenger({ link, text }) {
+  const copying = copyText(text ?? link);
+  const mobile = isMobileDevice();
+  if (mobile) window.location.href = link ? `fb-messenger://share/?link=${encodeURIComponent(link)}` : "fb-messenger://";
+  else window.open("https://www.messenger.com/", "_blank", "noopener");
+  return copying.then(ok => ({ ok, pasteNeeded: !(mobile && link) }));
+}
+
+function MessengerButton({ link, text, what, onResult }) {
+  async function send() {
+    const { ok, pasteNeeded } = await sendToMessenger({ link, text });
+    onResult(ok
+      ? pasteNeeded
+        ? `${what} copied. Paste it into a Messenger chat.`
+        : `If Messenger didn't open, the ${what.toLowerCase()} is copied. Paste it into a chat.`
+      : "Couldn't copy automatically. Use Copy instead.");
+  }
+  return <button type="button" className="share-button messenger" onClick={send}><MessageCircle size={15} /> Messenger</button>;
+}
+
+function useFlash() {
+  const [message, setMessage] = useState("");
+  const timer = useRef();
+  const flash = useCallback(msg => {
+    setMessage(msg);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setMessage(""), 6000);
+  }, []);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  return [message, flash];
+}
+
 function ShareActions({ url, title, text }) {
   const [canShare, setCanShare] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [hint, flashHint] = useFlash();
   useEffect(() => { setCanShare(typeof navigator.share === "function"); }, []);
   useEffect(() => { setCopied(false); }, [url]);
 
@@ -101,18 +251,21 @@ function ShareActions({ url, title, text }) {
       <button type="button" className="share-button" onClick={copy}>
         {copied ? <><Check size={15} /> Link copied</> : <><Link2 size={15} /> Copy link</>}
       </button>
+      <MessengerButton link={url} what="Link" onResult={flashHint} />
       <span className="sr-only" role="status">{copied ? "Link copied to clipboard" : ""}</span>
+      {hint && <p className="share-hint" role="status">{hint}</p>}
     </div>
   );
 }
 
-function DayCell({ day, lunch, dinner, isToday, isPast, onOpen }) {
+function DayCell({ day, lunch, dinner, isToday, isPast, picking, selected, onOpen, onToggle }) {
   const meals = { lunch, dinner };
   return (
-    <div className={`day-cell${isToday ? " is-today" : ""}${isPast ? " is-past" : ""}`}>
+    <div className={`day-cell${isToday ? " is-today" : ""}${isPast ? " is-past" : ""}${picking ? " is-picking" : ""}${selected ? " is-selected" : ""}`}>
       <span className="cell-top">
         <span className="cell-day">{day}</span>
         {isToday && <span className="today-tag">Today</span>}
+        {(picking || selected) && <span className="pick-mark" aria-hidden="true">{selected && <Check size={12} strokeWidth={3} />}</span>}
       </span>
       {MEALS.map(([type, label]) => {
         const recipe = getRecipe(meals[type]);
@@ -121,8 +274,11 @@ function DayCell({ day, lunch, dinner, isToday, isPast, onOpen }) {
             key={type}
             type="button"
             className={`meal-row art-${recipe.kind}`}
-            onClick={() => onOpen(day, type)}
-            aria-label={`Day ${day} ${label}: ${meals[type]}. View recipe`}
+            onClick={() => (picking ? onToggle(day) : onOpen(day, type))}
+            aria-pressed={picking ? selected : undefined}
+            aria-label={picking
+              ? `Day ${day} ${label}: ${meals[type]}. ${selected ? "Remove day from" : "Add day to"} grocery list`
+              : `Day ${day} ${label}: ${meals[type]}. View recipe`}
           >
             <span className="meal-row-label">{label}</span>
             <span className="meal-row-main">
@@ -205,6 +361,9 @@ export default function MealPlanner() {
   const [isShuffled, setIsShuffled] = useState(false);
   const [openEntry, setOpenEntry] = useState(null);
   const [notice, setNotice] = useState("");
+  const [picking, setPicking] = useState(false);
+  const [picked, setPicked] = useState(() => new Set());
+  const [include, setInclude] = useState({ lunch: true, dinner: true });
   const closeRecipe = useCallback(() => {
     setOpenEntry(null);
     // Drop a shared link's query so a refresh doesn't reopen the recipe.
@@ -241,6 +400,52 @@ export default function MealPlanner() {
     const trailing = (7 - ((blanks.length + days.length) % 7)) % 7;
     return [...blanks, ...days, ...Array.from({ length: trailing }, (_, i) => ({ blank: true, key: `t${i}` }))];
   }, [view, lineup]);
+
+  // Weeks (Sun–Sat) of the month on screen, cut at the month's edges.
+  const weeks = useMemo(() => {
+    if (!view) return [];
+    const firstWeekday = new Date(view.year, view.month, 1).getDay();
+    const daysInMonth = new Date(view.year, view.month + 1, 0).getDate();
+    const short = new Date(view.year, view.month, 1).toLocaleString("en-US", { month: "short" });
+    const out = [];
+    for (let d = 1; d <= daysInMonth; d++) {
+      const w = Math.floor((firstWeekday + d - 1) / 7);
+      (out[w] ??= []).push(dateKey(view.year, view.month, d));
+    }
+    return out.map(keys => ({ keys, label: `${short} ${parseKey(keys[0]).day}–${parseKey(keys[keys.length - 1]).day}` }));
+  }, [view]);
+
+  const pickedKeys = useMemo(() => [...picked].sort(), [picked]);
+  const groceryList = useMemo(
+    () => (pickedKeys.length ? buildGroceryList(pickedKeys, include, view, lineup) : null),
+    [pickedKeys, include, view, lineup]
+  );
+
+  function toggleDay(day) {
+    const key = dateKey(view.year, view.month, day);
+    setPicked(prev => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key); else next.add(key);
+      return next;
+    });
+  }
+
+  // Add a group of days; if they're all picked already, take them off instead.
+  function toggleDays(keys) {
+    setPicked(prev => {
+      const next = new Set(prev);
+      const all = keys.every(k => next.has(k));
+      keys.forEach(k => (all ? next.delete(k) : next.add(k)));
+      return next;
+    });
+  }
+
+  function nextSevenDays() {
+    return Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(today.year, today.month, today.day + i);
+      return dateKey(d.getFullYear(), d.getMonth(), d.getDate());
+    });
+  }
 
   function changeMonth(delta) {
     setView(v => {
@@ -334,11 +539,42 @@ export default function MealPlanner() {
                   dinner={c.dinner}
                   isToday={isCurrentMonth && c.day === today.day}
                   isPast={isPastMonth || (isCurrentMonth && c.day < today.day)}
+                  picking={picking}
+                  selected={picked.has(dateKey(view.year, view.month, c.day))}
                   onOpen={(day, type) => setOpenEntry({ day, type })}
+                  onToggle={toggleDay}
                 />
             )}
           </div>
         </div>
+
+        <div className={`grocery-panel${picking ? " is-picking" : ""}`}>
+          <div className="grocery-intro">
+            <strong><ShoppingBasket size={16} /> Make a grocery list</strong>
+            <p>{picking
+              ? "Tap days on the calendar or pick a whole week. Tap a day again to remove it."
+              : "Pick the days you're shopping for and get all their ingredients in one list you can copy."}</p>
+          </div>
+          <div className="grocery-picks">
+            <button type="button" className={`pick-chip main${picking ? " active" : ""}`} onClick={() => setPicking(p => !p)} disabled={!view}>
+              {picking ? <><Check size={14} /> Done picking</> : "Pick days"}
+            </button>
+            <button type="button" className="pick-chip" onClick={() => toggleDays(nextSevenDays())} disabled={!today}>Next 7 days</button>
+            {weeks.map(w => {
+              const on = w.keys.every(k => picked.has(k));
+              return <button key={w.keys[0]} type="button" className={`pick-chip${on ? " active" : ""}`} onClick={() => toggleDays(w.keys)} aria-pressed={on}>{w.label}</button>;
+            })}
+          </div>
+        </div>
+        {groceryList && (
+          <GroceryPanel
+            keys={pickedKeys}
+            include={include}
+            setInclude={setInclude}
+            list={groceryList}
+            onClear={() => setPicked(new Set())}
+          />
+        )}
 
         <div className="shuffle-panel">
           <div><strong>Want a different lineup?</strong><p>Shuffle this month's lunches and dinners into a fresh order. It's saved on this device, and other months stay unchanged.</p></div>
